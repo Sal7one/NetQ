@@ -1,0 +1,5 @@
+headers = netq/netq.h netq/netq_types.h
+headerFilter = netq/**
+package = netq
+staticLibraries = libnetq-core.a
+linkerOpts = -lc++

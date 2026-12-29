@@ -1,0 +1,3 @@
+headers = netq/netq.h netq/netq_types.h
+headerFilter = netq/**
+compilerOpts = -Isrc/nativeInterop/cinterop/include

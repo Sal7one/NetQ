@@ -1,0 +1,70 @@
+{
+  "referenceRevision": "7282817fcf890c9ace568d0cc260e51c83954d7a",
+  "nativeSource": "native/src/log_ema_estimator.cpp",
+  "results": [
+    {
+      "scenario": "Constant rate",
+      "samples": 200,
+      "facebookLogRmse": 1.107443988915824e-16,
+      "netqLogRmse": 1.1102230246251565e-16,
+      "facebookSettlingSamples": null,
+      "netqSettlingSamples": null
+    },
+    {
+      "scenario": "Noisy stationary rate",
+      "samples": 200,
+      "facebookLogRmse": 0.11041167068404151,
+      "netqLogRmse": 0.10445935180845706,
+      "facebookSettlingSamples": null,
+      "netqSettlingSamples": null
+    },
+    {
+      "scenario": "Startup rise after 5 samples",
+      "samples": 200,
+      "facebookLogRmse": 0.391743161061136,
+      "netqLogRmse": 0.5146171249766811,
+      "facebookSettlingSamples": 42,
+      "netqSettlingSamples": 58
+    },
+    {
+      "scenario": "Startup fall after 5 samples",
+      "samples": 200,
+      "facebookLogRmse": 0.3917431610611351,
+      "netqLogRmse": 0.5146171249766806,
+      "facebookSettlingSamples": 44,
+      "netqSettlingSamples": 60
+    },
+    {
+      "scenario": "Mature rise after 80 samples",
+      "samples": 280,
+      "facebookLogRmse": 0.6707130323254938,
+      "netqLogRmse": 0.6707130323254951,
+      "facebookSettlingSamples": 70,
+      "netqSettlingSamples": 70
+    },
+    {
+      "scenario": "Mature fall after 80 samples",
+      "samples": 280,
+      "facebookLogRmse": 0.6707130323254925,
+      "netqLogRmse": 0.6707130323254934,
+      "facebookSettlingSamples": 72,
+      "netqSettlingSamples": 72
+    },
+    {
+      "scenario": "Single early upward outlier",
+      "samples": 200,
+      "facebookLogRmse": 0.0643485924999297,
+      "netqLogRmse": 0.06424442627146644,
+      "facebookSettlingSamples": null,
+      "netqSettlingSamples": null
+    },
+    {
+      "scenario": "Stationary startup: 500 seeded runs",
+      "samples": 10000,
+      "facebookLogRmse": 0.2219888831872407,
+      "netqLogRmse": 0.21871978211509985,
+      "facebookSettlingSamples": null,
+      "netqSettlingSamples": null
+    }
+  ]
+}

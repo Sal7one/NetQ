@@ -1,0 +1,7 @@
+TEAM_ID=
+
+PRODUCT_NAME=TestingNetworkStuff
+PRODUCT_BUNDLE_IDENTIFIER=com.sal7one.testingnetworkstuff.TestingNetworkStuff$(TEAM_ID)
+
+CURRENT_PROJECT_VERSION=4
+MARKETING_VERSION=0.3.0

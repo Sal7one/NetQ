@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.18)
+project(netq-bench LANGUAGES C CXX)
+
+set(NETQ_BUILD_SHARED OFF)
+add_subdirectory("${NETQ_SOURCE}" core)
+add_executable(netq-bench bench.cpp)
+target_compile_features(netq-bench PRIVATE cxx_std_17)
+target_link_libraries(netq-bench PRIVATE netq-core)
+add_executable(netq-alloc alloc.cpp)
+target_compile_features(netq-alloc PRIVATE cxx_std_17)
+target_link_libraries(netq-alloc PRIVATE netq-core)

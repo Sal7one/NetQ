@@ -1,0 +1,123 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, '../..');
+const reference = resolve(process.argv[2] || resolve(root, '../network-connection-class-reference'));
+const revision = '7282817fcf890c9ace568d0cc260e51c83954d7a';
+const run = (command, args, options = {}) => execFileSync(command, args, { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024, ...options });
+if (run('git', ['-C', reference, 'rev-parse', 'HEAD']).trim() !== revision) throw new Error('Use the pinned Facebook revision');
+if (run('git', ['-C', reference, 'status', '--porcelain']).trim()) throw new Error('Reference checkout must be unchanged');
+const work = mkdtempSync(join(tmpdir(), 'netq-estimators-'));
+const java = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/java') : 'java';
+const javac = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, 'bin/javac') : 'javac';
+run(javac, ['-d', work,
+  join(reference, 'connectionclass/src/main/java/com/facebook/network/connectionclass/ExponentialGeometricAverage.java'),
+  join(here, 'FacebookProbe.java')]);
+run(process.env.CXX || 'clang++', ['-std=c++17', '-I', join(root, 'native/include'),
+  join(root, 'native/src/log_ema_estimator.cpp'), join(here, 'NetqProbe.cpp'), '-o', join(work, 'netq-probe')]);
+
+let seed = 0x57a7e;
+const uniform = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return (seed + 1) / 4294967297; };
+const normal = () => Math.sqrt(-2 * Math.log(uniform())) * Math.cos(2 * Math.PI * uniform());
+const fixed = (rate, count) => Array(count).fill(rate);
+const cases = [
+  { name: 'Constant rate', truth: fixed(4000, 200) },
+  { name: 'Noisy stationary rate', truth: fixed(4000, 200), noise: 0.5 },
+  { name: 'Startup rise after 5 samples', truth: [...fixed(100, 5), ...fixed(4000, 195)], step: 5 },
+  { name: 'Startup fall after 5 samples', truth: [...fixed(4000, 5), ...fixed(100, 195)], step: 5 },
+  { name: 'Mature rise after 80 samples', truth: [...fixed(100, 80), ...fixed(4000, 200)], step: 80 },
+  { name: 'Mature fall after 80 samples', truth: [...fixed(4000, 80), ...fixed(100, 200)], step: 80 },
+  { name: 'Single early upward outlier', truth: fixed(4000, 200), outlier: 5 },
+];
+for (const item of cases) item.observed = item.truth.map((value, index) =>
+  value * (index === item.outlier ? 10 : item.noise ? Math.exp(item.noise * normal()) : 1));
+const stationaryRuns = Array.from({ length: 500 }, () => ({ truth: fixed(4000, 20),
+  observed: fixed(4000, 20).map(value => value * Math.exp(0.5 * normal())) }));
+const traces = [...cases, ...stationaryRuns];
+const input = traces.map(item => item.observed.join(' ')).join('\n') + '\n';
+const decode = output => output.trim().split('\n').map(line => line.trim().split(' ').map(Number));
+const facebook = decode(run(java, ['-cp', work, 'com.facebook.network.connectionclass.FacebookProbe'], { input }));
+const netq = decode(run(join(work, 'netq-probe'), [], { input }));
+if (facebook.length !== traces.length || netq.length !== traces.length) throw new Error('Incomplete probe results');
+const logError = (estimates, truth) => Math.sqrt(estimates.reduce((sum, value, index) =>
+  sum + Math.log(value / truth[index]) ** 2, 0) / truth.length);
+const settling = (estimates, truth, step) => {
+  if (step === undefined) return null;
+  for (let index = step; index < truth.length - 4; index++) {
+    if (estimates.slice(index).every((value, offset) => Math.abs(value / truth[index + offset] - 1) <= 0.1))
+      return index - step + 1;
+  }
+  return null;
+};
+const results = cases.map((item, index) => ({ scenario: item.name, samples: item.truth.length,
+  facebookLogRmse: logError(facebook[index], item.truth), netqLogRmse: logError(netq[index], item.truth),
+  facebookSettlingSamples: settling(facebook[index], item.truth, item.step),
+  netqSettlingSamples: settling(netq[index], item.truth, item.step) }));
+const startupTruth = stationaryRuns.flatMap(item => item.truth);
+results.push({ scenario: 'Stationary startup: 500 seeded runs', samples: startupTruth.length,
+  facebookLogRmse: logError(facebook.slice(cases.length).flat(), startupTruth),
+  netqLogRmse: logError(netq.slice(cases.length).flat(), startupTruth),
+  facebookSettlingSamples: null, netqSettlingSamples: null });
+for (const result of results) {
+  if (![result.facebookLogRmse, result.netqLogRmse].every(Number.isFinite)) throw new Error('Invalid probe output');
+}
+const format = value => value.toFixed(4);
+const rows = results.map(item => `| ${item.scenario} | ${format(item.facebookLogRmse)} | ${format(item.netqLogRmse)} | ${item.facebookSettlingSamples ?? '-'} / ${item.netqSettlingSamples ?? '-'} |`).join('\n');
+const markdown = `# Controlled Estimator Comparison
+
+Generated by \`tools/estimator-study/compare.mjs\`. This executes Facebook's unchanged
+Java EMA at commit \`${revision}\` and NetQ's active C++ EMA,
+both with decay 0.05. It does not score classification or playback.
+
+## Results
+
+Lower log-RMSE means closer tracking of the specified synthetic median throughput.
+Settling counts accepted observations after a step until the estimate stays within
+10% of the new rate; '-' means not applicable or not settled within the trace.
+
+| Scenario | Facebook log-RMSE | NetQ log-RMSE | Settling samples: Facebook / NetQ |
+| --- | --- | --- | --- |
+${rows}
+
+The stationary noise model is multiplicative log-normal noise with log standard
+deviation 0.5 and deterministic seed 0x57a7e. Both stationary traces use a 4,000-kbps
+reference median. Step traces alternate 100 and 4,000 kbps; the single outlier is
+10 times its reference. Every observation has equal weight in the score.
+
+## Decision
+
+There is no universal winner. Equal early log weights minimize variance for
+independent stationary log-noise; Facebook's heavier recent weights respond
+faster to early changes. After warmup, both use the same 0.05 update, so a mature
+bandwidth collapse is slow in both. These models do not establish real-world
+available capacity, predictive accuracy, or video playback superiority.
+
+Retain NetQ's existing default to avoid silently changing both implementations.
+Use configurable monitor filters for app diagnostics, and the separate playback-aware
+streaming policy for video. Faster emergency response must not depend on a legacy
+smoothed quality label. Improve measurement scope, freshness, and route handling
+instead of renaming a heuristic score 'accuracy'.
+
+## Reproduce
+
+Clone the Facebook repository separately and select the pinned revision. Requires
+Node.js, JDK 17, and a C++17 compiler. No old Android SDK or Gradle build is run:
+
+\`\`\`sh
+JAVA_HOME=$(/usr/libexec/java_home -v 17) node tools/estimator-study/compare.mjs /path/to/network-connection-class
+\`\`\`
+
+Pass \`--write\` after the checkout path to regenerate this report and its JSON summary.
+The reference source is compiled externally; no Facebook implementation is vendored
+or shipped. This experiment does not resolve inherited-source provenance.
+`;
+if (process.argv.includes('--write')) {
+  writeFileSync(join(root, 'docs/estimator-comparison.md'), markdown);
+  writeFileSync(join(root, 'docs/estimator-comparison.json'), JSON.stringify({ referenceRevision: revision,
+    nativeSource: 'native/src/log_ema_estimator.cpp', results }, null, 2) + '\n');
+}
+process.stdout.write(markdown);
